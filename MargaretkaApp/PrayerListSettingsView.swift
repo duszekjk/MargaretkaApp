@@ -13,6 +13,7 @@ struct PrayerListSettingsView: View {
     @ObservedObject var priestStore: PriestStore
     @EnvironmentObject private var scheduleData: ScheduleData<Priest>
     @StateObject private var store = PrayerStore()
+    @State private var showUniversalImport = false
     @State private var showRestoreConfirmation = false
     @State private var restoredPrayerCount = 0
     @State private var restoredTargetCount = 0
@@ -20,6 +21,13 @@ struct PrayerListSettingsView: View {
 
     var body: some View {
         List {
+            Section {
+                Button {
+                    showUniversalImport = true
+                } label: {
+                    Label("Importuj teksty z pliku", systemImage: "square.and.arrow.down")
+                }
+            }
             Section {
                 Button {
                     showRestoreConfirmation = true
@@ -44,6 +52,9 @@ struct PrayerListSettingsView: View {
             }
         }
         .navigationTitle("Modlitwy")
+        .sheet(isPresented: $showUniversalImport) {
+            UniversalTextImportView(store: store)
+        }
         .confirmationDialog("Przywrócić domyślne modlitwy?", isPresented: $showRestoreConfirmation, titleVisibility: .visible) {
             Button("Przywróć", role: .destructive) {
                 restoredPrayerCount = store.restoreDefaultPrayerContents()
@@ -323,6 +334,141 @@ struct AudioPlayerView: View {
             utterance.voice = AVSpeechSynthesisVoice(language: "pl-PL")
             utterance.rate = 0.45
             speechSynthesizer.speak(utterance)
+        }
+    }
+}
+
+
+private struct ImportedTextEntry: Identifiable {
+    let id = UUID()
+    var name: String
+    var text: String
+}
+
+private enum UniversalTextParser {
+    static func parse(data: Data, filename: String) throws -> [ImportedTextEntry] {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        let title = (filename as NSString).deletingPathExtension
+        if ext == "json" {
+            let object = try JSONSerialization.jsonObject(with: data)
+            let entries: [Any]
+            if let array = object as? [Any] {
+                entries = array
+            } else if let dictionary = object as? [String: Any] {
+                entries = (dictionary["prayers"] as? [Any])
+                    ?? (dictionary["texts"] as? [Any])
+                    ?? (dictionary["pages"] as? [Any])
+                    ?? [dictionary]
+            } else {
+                throw ImportTextError.invalidStructure
+            }
+            let parsed = entries.compactMap { item -> ImportedTextEntry? in
+                if let string = item as? String {
+                    return ImportedTextEntry(name: title, text: string)
+                }
+                guard let dictionary = item as? [String: Any],
+                      let content = (dictionary["text"] ?? dictionary["content"] ?? dictionary["body"]) as? String else {
+                    return nil
+                }
+                let name = (dictionary["name"] ?? dictionary["title"]) as? String ?? title
+                return ImportedTextEntry(name: name, text: content)
+            }
+            guard !parsed.isEmpty else { throw ImportTextError.invalidStructure }
+            return parsed
+        }
+        guard ext == "txt" || ext == "md" || ext == "markdown" else {
+            throw ImportTextError.unsupported
+        }
+        guard let content = String(data: data, encoding: .utf8)
+            ?? String(data: data, encoding: .utf16) else {
+            throw ImportTextError.invalidEncoding
+        }
+        let normalized = content.replacingOccurrences(of: "\r\n", with: "\n")
+        let blocks = normalized.components(separatedBy: "\n---\n")
+        let parsed = blocks.enumerated().compactMap { index, block -> ImportedTextEntry? in
+            let trimmed = block.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let lines = trimmed.components(separatedBy: "\n")
+            if ext != "txt", let first = lines.first, first.hasPrefix("# ") {
+                return ImportedTextEntry(name: String(first.dropFirst(2)), text: lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            return ImportedTextEntry(name: blocks.count == 1 ? title : "\(title) \(index + 1)", text: trimmed)
+        }
+        guard !parsed.isEmpty else { throw ImportTextError.invalidStructure }
+        return parsed
+    }
+}
+
+private enum ImportTextError: LocalizedError {
+    case unsupported, invalidEncoding, invalidStructure
+    var errorDescription: String? {
+        switch self {
+        case .unsupported: "Nieobsługiwany format pliku."
+        case .invalidEncoding: "Nie można odczytać kodowania tekstu."
+        case .invalidStructure: "Nie znaleziono tekstów w pliku."
+        }
+    }
+}
+
+private struct UniversalTextImportView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: PrayerStore
+    @State private var showingPicker = false
+    @State private var entries: [ImportedTextEntry] = []
+    @State private var sourceName = ""
+    @State private var errorMessage: String?
+    @State private var savedCount: Int?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Button("Wybierz TXT, Markdown lub JSON") { showingPicker = true }
+                    if !sourceName.isEmpty { Text(sourceName).foregroundStyle(.secondary) }
+                }
+                if !entries.isEmpty {
+                    Section("Podgląd (\(entries.count))") {
+                        ForEach(entries) { entry in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.name).font(.headline)
+                                Text(entry.text).lineLimit(4).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    Section {
+                        Button("Importuj \(entries.count) tekstów") {
+                            for entry in entries {
+                                store.addOrUpdate(Prayer(
+                                    name: entry.name, text: entry.text, symbol: "book",
+                                    audioFilename: nil, audioSource: nil, timestampedLines: nil
+                                ))
+                            }
+                            savedCount = entries.count
+                            entries = []
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Import tekstów")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zamknij") { dismiss() } } }
+            .fileImporter(isPresented: $showingPicker, allowedContentTypes: [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText]) { result in
+                do {
+                    let url = try result.get()
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    entries = try UniversalTextParser.parse(data: Data(contentsOf: url), filename: url.lastPathComponent)
+                    sourceName = url.lastPathComponent
+                    savedCount = nil
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+            .alert("Błąd importu", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+                Button("OK") { errorMessage = nil }
+            } message: { Text(errorMessage ?? "") }
+            .alert("Import zakończony", isPresented: Binding(get: { savedCount != nil }, set: { if !$0 { savedCount = nil } })) {
+                Button("OK") { savedCount = nil; dismiss() }
+            } message: { Text("Dodano \(savedCount ?? 0) tekstów.") }
         }
     }
 }
