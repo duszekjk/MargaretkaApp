@@ -7,7 +7,7 @@ struct AssignedPrayerListEditor: View {
     var body: some View {
         List {
             ForEach($groups) { $group in
-                GroupEditorView(group: $group, availablePrayers: $availablePrayers, onMoveToParent: nil)
+                GroupEditorView(group: $group, availablePrayers: $availablePrayers, onMoveToParent: nil, onMoveGroupToParent: nil)
             }
             .onMove { source, destination in
                 groups.move(fromOffsets: source, toOffset: destination)
@@ -29,6 +29,7 @@ struct GroupEditorView: View {
     @Binding var group: AssignedPrayerGroup
     @Binding var availablePrayers: [Prayer]
     var onMoveToParent: ((AssignedPrayerItem) -> Void)?
+    var onMoveGroupToParent: ((AssignedPrayerGroup) -> Void)?
 
     var body: some View {
         Section {
@@ -80,11 +81,22 @@ struct GroupEditorView: View {
                                 group: $group.subgroups[subgroupIndex],
                                 availablePrayers: $availablePrayers,
                                 onMoveToParent: { movedItem in
-                                    // Insert immediately after the subgroup, preserving order.
                                     let position = group.items.firstIndex(of: .subgroup(subgroupIndex))
                                     group.items.insert(movedItem, at: min((position ?? index) + 1, group.items.count))
+                                },
+                                onMoveGroupToParent: { movedGroup in
+                                    let position = group.items.firstIndex(of: .subgroup(subgroupIndex))
+                                    group.subgroups.append(movedGroup)
+                                    group.items.insert(.subgroup(group.subgroups.count - 1), at: min((position ?? index) + 1, group.items.count))
                                 }
                             )
+                        }
+                        if let onMoveGroupToParent {
+                            Button("Przenieś podgrupę poziom wyżej") {
+                                let moved = group.subgroups[subgroupIndex]
+                                removeItems(at: IndexSet(integer: index))
+                                onMoveGroupToParent(moved)
+                            }
                         }
                     } else {
                         Text("Nieznana podgrupa")
@@ -94,26 +106,7 @@ struct GroupEditorView: View {
             .onMove { source, destination in
                 group.items.move(fromOffsets: source, toOffset: destination)
             }
-            .onDelete { offsets in
-                // Remove subgroup objects as well as their occurrences, then
-                // rewrite remaining subgroup indices to avoid dangling references.
-                let removed = Set(offsets)
-                let deletedSubgroups = Set(offsets.compactMap { index -> Int? in
-                    guard case .subgroup(let value) = group.items[index] else { return nil }
-                    return value
-                })
-                let keptSubgroups = group.subgroups.indices.filter { !deletedSubgroups.contains($0) }
-                let indexMap = Dictionary(uniqueKeysWithValues: keptSubgroups.enumerated().map { ($0.element, $0.offset) })
-                group.items = group.items.enumerated().compactMap { index, item in
-                    guard !removed.contains(index) else { return nil }
-                    if case .subgroup(let oldIndex) = item {
-                        guard let newIndex = indexMap[oldIndex] else { return nil }
-                        return .subgroup(newIndex)
-                    }
-                    return item
-                }
-                group.subgroups = keptSubgroups.map { group.subgroups[$0] }
-            }
+            .onDelete(perform: removeItems)
 
             Menu {
                 ForEach(availablePrayers) { prayer in
@@ -133,4 +126,25 @@ struct GroupEditorView: View {
             }
         }
     }
+    private func removeItems(at offsets: IndexSet) {
+        let removed = Set(offsets)
+        let deletedSubgroups = Set(offsets.compactMap { index -> Int? in
+            guard group.items.indices.contains(index),
+                  case .subgroup(let value) = group.items[index] else { return nil }
+            return value
+        })
+        let keptSubgroups = group.subgroups.indices.filter { !deletedSubgroups.contains($0) }
+        let indexMap = Dictionary(uniqueKeysWithValues:
+            keptSubgroups.enumerated().map { ($0.element, $0.offset) })
+        group.items = group.items.enumerated().compactMap { index, item in
+            guard !removed.contains(index) else { return nil }
+            if case .subgroup(let oldIndex) = item {
+                guard let newIndex = indexMap[oldIndex] else { return nil }
+                return .subgroup(newIndex)
+            }
+            return item
+        }
+        group.subgroups = keptSubgroups.map { group.subgroups[$0] }
+    }
+
 }
