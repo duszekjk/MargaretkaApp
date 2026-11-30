@@ -352,15 +352,32 @@ enum UniversalTextParser {
         let title = (filename as NSString).deletingPathExtension
         if ext == "pptx" {
             let archive = try SimpleZIPArchive(data: data)
-            let slides = archive.entryNames.compactMap { path -> (Int, String)? in
-                guard path.hasPrefix("ppt/slides/slide"), path.hasSuffix(".xml"),
-                      let number = Int(path.dropFirst("ppt/slides/slide".count).dropLast(4)) else { return nil }
-                return (number, path)
-            }.sorted { $0.0 < $1.0 }
-            guard !slides.isEmpty else { throw ImportTextError.invalidStructure }
-            return try slides.map { number, path in
-                let content = try PowerPointSlideReader.read(archive.data(for: path))
-                return ImportedTextEntry(name: "\(title) – slajd \(number)", text: content)
+            let presentation = try PowerPointXMLReader(data: archive.data(for: "ppt/presentation.xml"))
+            let relations = try PowerPointXMLReader(data: archive.data(for: "ppt/_rels/presentation.xml.rels"))
+            let targets = relations.relationships
+            let slideIDs = presentation.slideRelationshipIDs
+            guard !slideIDs.isEmpty else { throw ImportTextError.invalidStructure }
+            return try slideIDs.enumerated().map { index, relationshipID in
+                guard let target = targets[relationshipID] else { throw ImportTextError.invalidStructure }
+                let slidePath = PowerPointXMLReader.resolve(target, relativeTo: "ppt/presentation.xml")
+                let slide = try PowerPointXMLReader(data: archive.data(for: slidePath))
+                var content = slide.text
+                let slash = slidePath.lastIndex(of: "/")!
+                let directory = String(slidePath[..<slash])
+                let filename = String(slidePath[slidePath.index(after: slash)...])
+                let relsPath = directory + "/_rels/" + filename + ".rels"
+                if archive.entryNames.contains(relsPath) {
+                    let slideRelations = try PowerPointXMLReader(data: archive.data(for: relsPath))
+                    if let notesTarget = slideRelations.notesTarget {
+                        let notesPath = PowerPointXMLReader.resolve(notesTarget, relativeTo: slidePath)
+                        let notes = try PowerPointXMLReader(data: archive.data(for: notesPath))
+                        let noteText = notes.notesText
+                        if !noteText.isEmpty {
+                            content += (content.isEmpty ? "" : "\n\n") + "Notatki prezentera:\n" + noteText
+                        }
+                    }
+                }
+                return ImportedTextEntry(name: "\(title) – slajd \(index + 1)", text: content)
             }
         }
         if ext == "json" {
@@ -452,35 +469,72 @@ enum UniversalTextParser {
 }
 
 
-private final class PowerPointSlideReader: NSObject, XMLParserDelegate {
+private final class PowerPointXMLReader: NSObject, XMLParserDelegate {
+    private(set) var slideRelationshipIDs: [String] = []
+    private(set) var relationships: [String: String] = [:]
+    private(set) var notesTarget: String?
     private var readingText = false
-    private var text = ""
-    private var lines: [String] = []
+    private var currentText = ""
+    private var paragraphs: [String] = []
+    private var paragraph = ""
+    private var inNotesBody = false
+    private var notesPlaceholder: String?
+    private var notesParagraph = ""
+    private var noteParagraphs: [String] = []
 
-    func parser(_ parser: XMLParser, didStartElement elementName: String,
+    var text: String { paragraphs.joined(separator: "\n") }
+    var notesText: String { noteParagraphs.joined(separator: "\n") }
+
+    init(data: Data) throws {
+        super.init()
+        let parser = XMLParser(data: data)
+        parser.delegate = self
+        guard parser.parse() else { throw ImportTextError.invalidStructure }
+    }
+
+    func parser(_ parser: XMLParser, didStartElement name: String,
                 namespaceURI: String?, qualifiedName qName: String?,
-                attributes attributeDict: [String: String] = [:]) {
-        if elementName == "a:t" { readingText = true; text = "" }
+                attributes attrs: [String: String] = [:]) {
+        let local = name.split(separator: ":").last.map(String.init) ?? name
+        if local == "sldId", let id = attrs["r:id"] ?? attrs["id"] {
+            slideRelationshipIDs.append(id)
+        }
+        if local == "Relationship", let id = attrs["Id"], let target = attrs["Target"] {
+            relationships[id] = target
+            if attrs["Type"]?.hasSuffix("/notesSlide") == true { notesTarget = target }
+        }
+        if local == "ph" { notesPlaceholder = attrs["type"] }
+        if local == "sp" { inNotesBody = false; notesPlaceholder = nil }
+        if local == "t" { readingText = true; currentText = "" }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if readingText { text += string }
+        if readingText { currentText += string }
     }
 
-    func parser(_ parser: XMLParser, didEndElement elementName: String,
+    func parser(_ parser: XMLParser, didEndElement name: String,
                 namespaceURI: String?, qualifiedName qName: String?) {
-        if elementName == "a:t" {
-            if !text.isEmpty { lines.append(text) }
+        let local = name.split(separator: ":").last.map(String.init) ?? name
+        if local == "t" {
+            paragraph += currentText
+            if notesPlaceholder == "body" { notesParagraph += currentText }
             readingText = false
+        } else if local == "p" {
+            if !paragraph.isEmpty { paragraphs.append(paragraph) }
+            paragraph = ""
+            if !notesParagraph.isEmpty { noteParagraphs.append(notesParagraph) }
+            notesParagraph = ""
         }
     }
 
-    static func read(_ data: Data) throws -> String {
-        let reader = PowerPointSlideReader()
-        let parser = XMLParser(data: data)
-        parser.delegate = reader
-        guard parser.parse() else { throw ImportTextError.invalidStructure }
-        return reader.lines.joined(separator: "\n")
+    static func resolve(_ target: String, relativeTo source: String) -> String {
+        if target.hasPrefix("/") { return String(target.dropFirst()) }
+        var components = source.split(separator: "/").dropLast().map(String.init)
+        for part in target.split(separator: "/") {
+            if part == ".." { if !components.isEmpty { components.removeLast() } }
+            else if part != "." { components.append(String(part)) }
+        }
+        return components.joined(separator: "/")
     }
 }
 
