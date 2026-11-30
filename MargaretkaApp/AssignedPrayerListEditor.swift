@@ -1,10 +1,3 @@
-//
-//  AssignedPrayerListEditor.swift
-//  MargaretkaApp
-//
-//  Created by Jacek Kałużny on 11/07/2025.
-//
-
 import SwiftUI
 
 struct AssignedPrayerListEditor: View {
@@ -12,20 +5,23 @@ struct AssignedPrayerListEditor: View {
     @Binding var availablePrayers: [Prayer]
 
     var body: some View {
-//        List {
-        ScrollView
-        {
+        List {
             ForEach($groups) { $group in
                 GroupEditorView(group: $group, availablePrayers: $availablePrayers)
             }
-            
+            .onMove { source, destination in
+                groups.move(fromOffsets: source, toOffset: destination)
+            }
+            .onDelete { groups.remove(atOffsets: $0) }
+
             Button {
                 groups.append(AssignedPrayerGroup())
             } label: {
-                Label("Dodaj nową grupę", systemImage: "plus")
+                Label("Dodaj grupę", systemImage: "plus")
             }
         }
-//        }
+        .navigationTitle("Kolejność i grupy")
+        .toolbar { EditButton() }
     }
 }
 
@@ -34,63 +30,95 @@ struct GroupEditorView: View {
     @Binding var availablePrayers: [Prayer]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        Section {
             HStack {
                 Text("Powtórz \(group.repeatCount)x")
                 Stepper("", value: $group.repeatCount, in: 1...99)
             }
 
-            ForEach(group.items, id: \.id) { item in
+            ForEach(Array(group.items.enumerated()), id: \.offset) { index, item in
                 switch item {
-                case .prayer(let prayerId):
-                    if let prayer = availablePrayers.first(where: { $0.id == prayerId }) {
-                        HStack {
+                case .prayer(let prayerID):
+                    HStack {
+                        if let prayer = availablePrayers.first(where: { $0.id == prayerID }) {
                             Label(prayer.name, systemImage: prayer.symbol)
-                            Spacer()
-                            Button(role: .destructive) {
-                                if let index = group.items.firstIndex(of: item) {
-                                    group.items.remove(at: index)
-                                }
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }
+                        } else {
+                            Label("Nieznany tekst", systemImage: "questionmark.circle")
                         }
-                    } else {
-                        Text("Nieznana modlitwa")
+                        Spacer()
+                        Menu {
+                            ForEach(group.items.indices.filter { candidate in
+                                if case .subgroup = group.items[candidate] { return true }
+                                return false
+                            }, id: \.self) { candidate in
+                                if case .subgroup(let subgroupIndex) = group.items[candidate],
+                                   group.subgroups.indices.contains(subgroupIndex) {
+                                    Button("Przenieś do grupy \(candidate + 1)") {
+                                        group.subgroups[subgroupIndex].items.append(.prayer(prayerID))
+                                        group.items.remove(at: index)
+                                    }
+                                }
+                            }
+                            Button("Usuń z listy", role: .destructive) {
+                                group.items.remove(at: index)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
                     }
-
                 case .subgroup(let subgroupIndex):
-                    if subgroupIndex < group.subgroups.count {
-                        GroupEditorView(group: $group.subgroups[subgroupIndex], availablePrayers: $availablePrayers)
-                            .padding(.leading)
+                    if group.subgroups.indices.contains(subgroupIndex) {
+                        DisclosureGroup("Podgrupa \(index + 1)") {
+                            GroupEditorView(
+                                group: $group.subgroups[subgroupIndex],
+                                availablePrayers: $availablePrayers
+                            )
+                        }
                     } else {
                         Text("Nieznana podgrupa")
                     }
                 }
             }
+            .onMove { source, destination in
+                group.items.move(fromOffsets: source, toOffset: destination)
+            }
+            .onDelete { offsets in
+                // Remove subgroup objects as well as their occurrences, then
+                // rewrite remaining subgroup indices to avoid dangling references.
+                let removed = Set(offsets)
+                let deletedSubgroups = Set(offsets.compactMap { index -> Int? in
+                    guard case .subgroup(let value) = group.items[index] else { return nil }
+                    return value
+                })
+                let keptSubgroups = group.subgroups.indices.filter { !deletedSubgroups.contains($0) }
+                let indexMap = Dictionary(uniqueKeysWithValues: keptSubgroups.enumerated().map { ($0.element, $0.offset) })
+                group.items = group.items.enumerated().compactMap { index, item in
+                    guard !removed.contains(index) else { return nil }
+                    if case .subgroup(let oldIndex) = item {
+                        guard let newIndex = indexMap[oldIndex] else { return nil }
+                        return .subgroup(newIndex)
+                    }
+                    return item
+                }
+                group.subgroups = keptSubgroups.map { group.subgroups[$0] }
+            }
 
             Menu {
                 ForEach(availablePrayers) { prayer in
-                    Button {
+                    Button(prayer.name) {
                         group.items.append(.prayer(prayer.id))
-                    } label: {
-                        Label(prayer.name, systemImage: prayer.symbol)
                     }
                 }
             } label: {
-                Label("Dodaj modlitwę", systemImage: "plus")
+                Label("Dodaj tekst", systemImage: "plus")
             }
 
             Button {
-                let newIndex = group.subgroups.count
                 group.subgroups.append(AssignedPrayerGroup())
-                group.items.append(.subgroup(newIndex))
+                group.items.append(.subgroup(group.subgroups.count - 1))
             } label: {
-                Label("Dodaj nową podgrupę", systemImage: "plus")
+                Label("Dodaj podgrupę", systemImage: "folder.badge.plus")
             }
         }
-        .padding()
-        .background(Color.gray.opacity(0.05))
-        .cornerRadius(8)
     }
 }
