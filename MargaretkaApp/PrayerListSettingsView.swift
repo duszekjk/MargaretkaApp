@@ -6,6 +6,7 @@
 //
 
 import AVFoundation
+import FoundationXML
 import SwiftUI
 internal import UniformTypeIdentifiers
 
@@ -349,6 +350,19 @@ enum UniversalTextParser {
     static func parse(data: Data, filename: String) throws -> [ImportedTextEntry] {
         let ext = (filename as NSString).pathExtension.lowercased()
         let title = (filename as NSString).deletingPathExtension
+        if ext == "pptx" {
+            let archive = try SimpleZIPArchive(data: data)
+            let slides = archive.entryNames.compactMap { path -> (Int, String)? in
+                guard path.hasPrefix("ppt/slides/slide"), path.hasSuffix(".xml"),
+                      let number = Int(path.dropFirst("ppt/slides/slide".count).dropLast(4)) else { return nil }
+                return (number, path)
+            }.sorted { $0.0 < $1.0 }
+            guard !slides.isEmpty else { throw ImportTextError.invalidStructure }
+            return try slides.map { number, path in
+                let content = try PowerPointSlideReader.read(archive.data(for: path))
+                return ImportedTextEntry(name: "\(title) – slajd \(number)", text: content)
+            }
+        }
         if ext == "json" {
             let object = try JSONSerialization.jsonObject(with: data)
             let entries: [Any]
@@ -437,6 +451,39 @@ enum UniversalTextParser {
 
 }
 
+
+private final class PowerPointSlideReader: NSObject, XMLParserDelegate {
+    private var readingText = false
+    private var text = ""
+    private var lines: [String] = []
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String,
+                namespaceURI: String?, qualifiedName qName: String?,
+                attributes attributeDict: [String: String] = [:]) {
+        if elementName == "a:t" { readingText = true; text = "" }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if readingText { text += string }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement elementName: String,
+                namespaceURI: String?, qualifiedName qName: String?) {
+        if elementName == "a:t" {
+            if !text.isEmpty { lines.append(text) }
+            readingText = false
+        }
+    }
+
+    static func read(_ data: Data) throws -> String {
+        let reader = PowerPointSlideReader()
+        let parser = XMLParser(data: data)
+        parser.delegate = reader
+        guard parser.parse() else { throw ImportTextError.invalidStructure }
+        return reader.lines.joined(separator: "\n")
+    }
+}
+
 private enum ImportTextError: LocalizedError {
     case unsupported, invalidEncoding, invalidStructure
     var errorDescription: String? {
@@ -508,7 +555,7 @@ private struct UniversalTextImportView: View {
             }
             .navigationTitle("Import tekstów")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zamknij") { dismiss() } } }
-            .fileImporter(isPresented: $showingPicker, allowedContentTypes: [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText]) { result in
+            .fileImporter(isPresented: $showingPicker, allowedContentTypes: [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "pptx") ?? .data]) { result in
                 do {
                     let url = try result.get()
                     let access = url.startAccessingSecurityScopedResource()

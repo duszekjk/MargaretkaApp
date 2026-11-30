@@ -34,7 +34,7 @@ struct AssignedPrayerListEditor: View {
         .toolbar { EditButton() }
         .fileImporter(
             isPresented: $showingFileImporter,
-            allowedContentTypes: [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText]
+            allowedContentTypes: [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "pptx") ?? .data]
         ) { result in
             do {
                 let url = try result.get()
@@ -52,7 +52,7 @@ struct AssignedPrayerListEditor: View {
                 for page in imported { prayerStore.addOrUpdate(page) }
                 availablePrayers.append(contentsOf: imported)
                 // Each file is a self-contained, reorderable, repeatable group.
-                groups.append(AssignedPrayerGroup(prayerIds: imported.map(\.id)))
+                groups.append(AssignedPrayerGroup(prayerIds: imported.map(\.id), name: url.deletingPathExtension().lastPathComponent))
             } catch {
                 importError = error.localizedDescription
             }
@@ -76,6 +76,7 @@ struct GroupEditorView: View {
 
     var body: some View {
         Section {
+            TextField("Nazwa grupy", text: $group.name)
             HStack {
                 Text("Powtórz \(group.repeatCount)x")
                 Stepper("", value: $group.repeatCount, in: 1...99)
@@ -119,7 +120,7 @@ struct GroupEditorView: View {
                     }
                 case .subgroup(let subgroupIndex):
                     if group.subgroups.indices.contains(subgroupIndex) {
-                        DisclosureGroup("Podgrupa \(index + 1)") {
+                        DisclosureGroup(group.subgroups[subgroupIndex].name.isEmpty ? "Podgrupa \(index + 1)" : group.subgroups[subgroupIndex].name) {
                             GroupEditorView(
                                 group: $group.subgroups[subgroupIndex],
                                 availablePrayers: $availablePrayers,

@@ -198,21 +198,34 @@ struct AssignedPrayerGroup: Identifiable, Hashable, Codable {
     let id: UUID
     var items: [AssignedPrayerItem]
     var repeatCount: Int
+    var name: String = ""
     var subgroups: [AssignedPrayerGroup] = []
 
-    init(id: UUID = UUID(), prayerIds: [UUID], repeatCount: Int = 1) {
+    init(id: UUID = UUID(), prayerIds: [UUID], repeatCount: Int = 1, name: String = "") {
         self.id = id
         self.items = prayerIds.map { .prayer($0) }
         self.repeatCount = repeatCount
+        self.name = name
     }
 
     // Optional custom init if initializing directly with items
-    init(id: UUID = UUID(), items: [AssignedPrayerItem] = [], repeatCount: Int = 1, subgroups: [AssignedPrayerGroup] = []) {
+    init(id: UUID = UUID(), items: [AssignedPrayerItem] = [], repeatCount: Int = 1, subgroups: [AssignedPrayerGroup] = [], name: String = "") {
         self.id = id
         self.items = items
         self.repeatCount = repeatCount
+        self.name = name
         self.subgroups = subgroups
     }
+    enum CodingKeys: String, CodingKey { case id, items, repeatCount, subgroups, name }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        items = try c.decode([AssignedPrayerItem].self, forKey: .items)
+        repeatCount = try c.decode(Int.self, forKey: .repeatCount)
+        subgroups = try c.decodeIfPresent([AssignedPrayerGroup].self, forKey: .subgroups) ?? []
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+    }
+
 }
 
 
