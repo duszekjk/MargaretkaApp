@@ -1533,7 +1533,7 @@ nonisolated private final class XHTMLPrayerLineParser: NSObject, XMLParserDelega
     }
 }
 
-nonisolated private struct SimpleZIPArchive: Sendable {
+nonisolated struct SimpleZIPArchive: Sendable {
     private struct Entry: Sendable {
         var name: String
         var compressionMethod: UInt16
