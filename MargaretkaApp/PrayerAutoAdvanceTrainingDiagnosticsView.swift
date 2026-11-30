@@ -134,7 +134,7 @@ struct PrayerAutoAdvanceTrainingDiagnosticsView: View {
     private var groupedTrainingPipeline: some View {
         diagnosticsCard("Pipeline treningu zbiorczego") {
             Text(
-                "Trening uruchamia się po 100 nowych stronach. Do batcha dochodzi do 50 losowych stron replay. "
+                "Trening uruchamia się po 200 nowych stronach. Do batcha dochodzi do 300 losowych stron replay. "
                     + "Poprawny przebieg to: ocena modelu → 3 epoki MLUpdateTask z shuffle → weryfikacja zmiany predykcji → podmiana modelu → pomiar jakości → odświeżenie replay → usunięcie wykorzystanych nowych stron."
             )
             .font(.caption)

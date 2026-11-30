@@ -82,8 +82,8 @@ struct PrayerAutoAdvancePendingTrainingStoreTests {
     }
 
     @Test func productionGroupedTrainingThresholdAndReplayCapacity() {
-        #expect(PrayerAutoAdvancePendingTrainingStore.minimumPageCountForUpdate == 100)
-        #expect(PrayerAutoAdvancePendingTrainingStore.maximumReplayPageCount == 200)
+        #expect(PrayerAutoAdvancePendingTrainingStore.minimumPageCountForUpdate == 200)
+        #expect(PrayerAutoAdvancePendingTrainingStore.maximumReplayPageCount == 300)
     }
 
     private func batch(marker: Float) -> PrayerAutoAdvanceLabeledBatch {

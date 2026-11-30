@@ -19,8 +19,8 @@ struct PrayerAutoAdvancePendingTrainingSnapshot: Sendable {
 /// replay pages live in separate directories so replay data never contributes to
 /// the threshold for the next grouped update.
 enum PrayerAutoAdvancePendingTrainingStore {
-    static let minimumPageCountForUpdate = 100
-    static let maximumReplayPageCount = 200
+    static let minimumPageCountForUpdate = 200
+    static let maximumReplayPageCount = 300
 
     private static let fileExtension = "trainingpage"
 
