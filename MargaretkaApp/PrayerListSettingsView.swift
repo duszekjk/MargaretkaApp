@@ -384,6 +384,16 @@ private enum UniversalTextParser {
             throw ImportTextError.invalidEncoding
         }
         let normalized = content.replacingOccurrences(of: "\r\n", with: "\n")
+        if ext == "txt" {
+            let explicitPages = normalized.components(separatedBy: "\n\n")
+            let pages = explicitPages.flatMap { splitLongPage($0, maximumLength: 1200) }
+            let valid = pages.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            guard !valid.isEmpty else { throw ImportTextError.invalidStructure }
+            return valid.enumerated().map { index, text in
+                ImportedTextEntry(name: valid.count == 1 ? title : "\(title) \(index + 1)", text: text)
+            }
+        }
         let blocks = normalized.components(separatedBy: "\n---\n")
         let parsed = blocks.enumerated().compactMap { index, block -> ImportedTextEntry? in
             let trimmed = block.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -397,6 +407,34 @@ private enum UniversalTextParser {
         guard !parsed.isEmpty else { throw ImportTextError.invalidStructure }
         return parsed
     }
+    // Preserve explicit page breaks; split oversized pages at word boundaries.
+    private static func splitLongPage(_ content: String, maximumLength: Int) -> [String] {
+        let words = content.split(whereSeparator: { $0.isWhitespace })
+        var pages: [String] = []
+        var current = ""
+        for word in words {
+            let value = String(word)
+            if !current.isEmpty && current.count + value.count + 1 > maximumLength {
+                pages.append(current)
+                current = ""
+            }
+            if value.count > maximumLength {
+                if !current.isEmpty { pages.append(current); current = "" }
+                var remainder = value[...]
+                while remainder.count > maximumLength {
+                    let end = remainder.index(remainder.startIndex, offsetBy: maximumLength)
+                    pages.append(String(remainder[..<end]))
+                    remainder = remainder[end...]
+                }
+                current = String(remainder)
+            } else {
+                current += (current.isEmpty ? "" : " ") + value
+            }
+        }
+        if !current.isEmpty { pages.append(current) }
+        return pages
+    }
+
 }
 
 private enum ImportTextError: LocalizedError {
