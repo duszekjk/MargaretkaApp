@@ -1,8 +1,12 @@
 import SwiftUI
+internal import UniformTypeIdentifiers
 
 struct AssignedPrayerListEditor: View {
     @Binding var groups: [AssignedPrayerGroup]
     @Binding var availablePrayers: [Prayer]
+    @StateObject private var prayerStore = PrayerStore()
+    @State private var showingFileImporter = false
+    @State private var importError: String?
 
     var body: some View {
         List {
@@ -15,6 +19,12 @@ struct AssignedPrayerListEditor: View {
             .onDelete { groups.remove(atOffsets: $0) }
 
             Button {
+                showingFileImporter = true
+            } label: {
+                Label("Importuj plik jako grupę", systemImage: "square.and.arrow.down")
+            }
+
+            Button {
                 groups.append(AssignedPrayerGroup())
             } label: {
                 Label("Dodaj grupę", systemImage: "plus")
@@ -22,6 +32,39 @@ struct AssignedPrayerListEditor: View {
         }
         .navigationTitle("Kolejność i grupy")
         .toolbar { EditButton() }
+        .fileImporter(
+            isPresented: $showingFileImporter,
+            allowedContentTypes: [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText]
+        ) { result in
+            do {
+                let url = try result.get()
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                let pages = try UniversalTextParser.parse(
+                    data: Data(contentsOf: url), filename: url.lastPathComponent
+                )
+                let imported = pages.map { page in
+                    Prayer(
+                        name: page.name, text: page.text, symbol: "book",
+                        audioFilename: nil, audioSource: nil, timestampedLines: nil
+                    )
+                }
+                for page in imported { prayerStore.addOrUpdate(page) }
+                availablePrayers.append(contentsOf: imported)
+                // Each file is a self-contained, reorderable, repeatable group.
+                groups.append(AssignedPrayerGroup(prayerIds: imported.map(\.id)))
+            } catch {
+                importError = error.localizedDescription
+            }
+        }
+        .alert("Błąd importu", isPresented: Binding(
+            get: { importError != nil },
+            set: { if !$0 { importError = nil } }
+        )) {
+            Button("OK") { importError = nil }
+        } message: {
+            Text(importError ?? "")
+        }
     }
 }
 

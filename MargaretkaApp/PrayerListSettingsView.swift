@@ -339,13 +339,13 @@ struct AudioPlayerView: View {
 }
 
 
-private struct ImportedTextEntry: Identifiable {
+struct ImportedTextEntry: Identifiable {
     let id = UUID()
     var name: String
     var text: String
 }
 
-private enum UniversalTextParser {
+enum UniversalTextParser {
     static func parse(data: Data, filename: String) throws -> [ImportedTextEntry] {
         let ext = (filename as NSString).pathExtension.lowercased()
         let title = (filename as NSString).deletingPathExtension
