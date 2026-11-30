@@ -25,11 +25,11 @@ struct StartView: View {
                 Spacer()
 
                 VStack(spacing: 8) {
-                    Text("Modlitwa Margaretka")
+                    Text(AppVariant.isVerseFlow ? "VerseFlow" : AppVariant.current == .notaFlow ? "NotaFlow" : "Modlitwa Margaretka")
                         .font(.largeTitle.bold())
                         .multilineTextAlignment(.center)
 
-                    Text("Wspieraj duchowo kapłanów\nprzez codzienną modlitwę.")
+                    Text(AppVariant.isVerseFlow ? "Teksty i piosenki z automatycznym przełączaniem stron." : "Wspieraj duchowo kapłanów\nprzez codzienną modlitwę.")
                         .font(.body)
                         .multilineTextAlignment(.center)
                         .foregroundColor(.secondary)
@@ -38,7 +38,7 @@ struct StartView: View {
 
                 VStack(spacing: 20) {
                     BigActionButton(
-                        title: "Dodaj osobę\ndo modlitwy",
+                        title: AppVariant.isVerseFlow ? "Dodaj tekst" : "Dodaj osobę\ndo modlitwy",
                         systemImage: "plus.circle.fill",
                         style: .prominent
                     ) {
@@ -47,6 +47,7 @@ struct StartView: View {
                         showSettings = true
                     }
 
+                    if !AppVariant.isVerseFlow {
                     BigActionButton(
                         title: "Czym jest\nMargaretka?",
                         systemImage: "questionmark.circle",
@@ -63,6 +64,7 @@ struct StartView: View {
                     ) {
                         showJakSie = true
                         showSettings = true
+                    }
                     }
                 }
                 .padding(.horizontal, 24)

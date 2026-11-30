@@ -42,11 +42,11 @@ enum PrayerTargetCategory: String, Codable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .priest:
-            return "Księża"
+            return AppVariant.isVerseFlow ? "Teksty" : "Księża"
         case .person:
-            return "Osoby"
+            return AppVariant.isVerseFlow ? "Piosenki" : "Osoby"
         case .prayer:
-            return "Modlitwy"
+            return AppVariant.isVerseFlow ? "Teksty złożone" : "Modlitwy"
         }
     }
 

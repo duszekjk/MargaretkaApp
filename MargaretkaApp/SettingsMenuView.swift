@@ -38,7 +38,9 @@ struct SettingsMenuView: View {
     
     var body: some View {
         List {
-                NavigationLink("Modlitwy (pojedyncze)", destination: PrayerListSettingsView(priestStore: priestStore))
+                if !AppVariant.isVerseFlow {
+                    NavigationLink("Modlitwy (pojedyncze)", destination: PrayerListSettingsView(priestStore: priestStore))
+                }
 
                 NavigationLink(
                     destination: PriestListView(
@@ -46,16 +48,16 @@ struct SettingsMenuView: View {
                         availablePrayers: $availablePrayers,
                         showEditor: $showEditor,
                         category: .priest,
-                        title: "Księża"
+                        title: AppVariant.isVerseFlow ? "Teksty" : "Księża"
                     )
                 ) {
-                    Text("Księża")
+                    Text(AppVariant.isVerseFlow ? "Teksty" : "Księża")
                 }
                 
                 NavigationLink {
                     peopleList
                 } label: {
-                    Text("Osoby")
+                    Text(AppVariant.isVerseFlow ? "Piosenki" : "Osoby")
                 }
 
                 NavigationLink(
@@ -64,12 +66,13 @@ struct SettingsMenuView: View {
                         availablePrayers: $availablePrayers,
                         showEditor: $showEditor,
                         category: .prayer,
-                        title: "Modlitwy złożone"
+                        title: AppVariant.isVerseFlow ? "Teksty złożone" : "Modlitwy złożone"
                     )
                 ) {
-                    Text("Modlitwy złożone")
+                    Text(AppVariant.isVerseFlow ? "Teksty złożone" : "Modlitwy złożone"
                 }
                 
+                if !AppVariant.isVerseFlow {
                 NavigationLink {
                     CzymJestMargaretkaView()
                 } label: {
@@ -80,6 +83,7 @@ struct SettingsMenuView: View {
                     JakSieModlicView()
                 } label: {
                     Text("Jak się modlić w Margaretce?")
+                }
                 }
                 NavigationLink("Statystyki", destination: StatsView())
                     .accessibilityElement(children: .combine)
