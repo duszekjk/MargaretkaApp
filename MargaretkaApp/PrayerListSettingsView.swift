@@ -6,7 +6,7 @@
 //
 
 import AVFoundation
-import FoundationXML
+import Foundation
 import SwiftUI
 internal import UniformTypeIdentifiers
 
