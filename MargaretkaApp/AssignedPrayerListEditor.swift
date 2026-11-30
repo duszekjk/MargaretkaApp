@@ -7,7 +7,7 @@ struct AssignedPrayerListEditor: View {
     var body: some View {
         List {
             ForEach($groups) { $group in
-                GroupEditorView(group: $group, availablePrayers: $availablePrayers)
+                GroupEditorView(group: $group, availablePrayers: $availablePrayers, onMoveToParent: nil)
             }
             .onMove { source, destination in
                 groups.move(fromOffsets: source, toOffset: destination)
@@ -28,6 +28,7 @@ struct AssignedPrayerListEditor: View {
 struct GroupEditorView: View {
     @Binding var group: AssignedPrayerGroup
     @Binding var availablePrayers: [Prayer]
+    var onMoveToParent: ((AssignedPrayerItem) -> Void)?
 
     var body: some View {
         Section {
@@ -59,6 +60,12 @@ struct GroupEditorView: View {
                                     }
                                 }
                             }
+                            if let onMoveToParent {
+                                Button("Przenieś poziom wyżej") {
+                                    group.items.remove(at: index)
+                                    onMoveToParent(.prayer(prayerID))
+                                }
+                            }
                             Button("Usuń z listy", role: .destructive) {
                                 group.items.remove(at: index)
                             }
@@ -71,7 +78,12 @@ struct GroupEditorView: View {
                         DisclosureGroup("Podgrupa \(index + 1)") {
                             GroupEditorView(
                                 group: $group.subgroups[subgroupIndex],
-                                availablePrayers: $availablePrayers
+                                availablePrayers: $availablePrayers,
+                                onMoveToParent: { movedItem in
+                                    // Insert immediately after the subgroup, preserving order.
+                                    let position = group.items.firstIndex(of: .subgroup(subgroupIndex))
+                                    group.items.insert(movedItem, at: min((position ?? index) + 1, group.items.count))
+                                }
                             )
                         }
                     } else {
