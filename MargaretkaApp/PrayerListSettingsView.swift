@@ -53,7 +53,7 @@ struct PrayerListSettingsView: View {
         }
         .navigationTitle("Modlitwy")
         .sheet(isPresented: $showUniversalImport) {
-            UniversalTextImportView(store: store)
+            UniversalTextImportView(store: store, targetStore: priestStore)
         }
         .confirmationDialog("Przywrócić domyślne modlitwy?", isPresented: $showRestoreConfirmation, titleVisibility: .visible) {
             Button("Przywróć", role: .destructive) {
@@ -451,6 +451,7 @@ private enum ImportTextError: LocalizedError {
 private struct UniversalTextImportView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: PrayerStore
+    @ObservedObject var targetStore: PriestStore
     @State private var showingPicker = false
     @State private var entries: [ImportedTextEntry] = []
     @State private var sourceName = ""
@@ -474,14 +475,32 @@ private struct UniversalTextImportView: View {
                         }
                     }
                     Section {
-                        Button("Importuj \(entries.count) tekstów") {
-                            for entry in entries {
-                                store.addOrUpdate(Prayer(
+                        Button("Importuj dokument (\(entries.count) stron)") {
+                            let documentName = (sourceName as NSString).deletingPathExtension
+                            let pages = entries.map { entry in
+                                Prayer(
                                     name: entry.name, text: entry.text, symbol: "book",
                                     audioFilename: nil, audioSource: nil, timestampedLines: nil
-                                ))
+                                )
                             }
-                            savedCount = entries.count
+                            for page in pages { store.addOrUpdate(page) }
+                            let category: PrayerTargetCategory = AppVariant.isVerseFlow ? .priest : .prayer
+                            let document = Priest(
+                                id: UUID(),
+                                firstName: documentName,
+                                lastName: "",
+                                title: "",
+                                category: category,
+                                assignedPrayerGroups: [
+                                    AssignedPrayerGroup(prayerIds: pages.map(\.id))
+                                ],
+                                schedule: SchedulePlan(),
+                                lastModified: Date(),
+                                notificationTitle: category.notificationTitle(for: documentName),
+                                notificationMessage: category.notificationMessage(for: documentName)
+                            )
+                            targetStore.addOrUpdate(document)
+                            savedCount = pages.count
                             entries = []
                         }
                     }
@@ -506,7 +525,7 @@ private struct UniversalTextImportView: View {
             } message: { Text(errorMessage ?? "") }
             .alert("Import zakończony", isPresented: Binding(get: { savedCount != nil }, set: { if !$0 { savedCount = nil } })) {
                 Button("OK") { savedCount = nil; dismiss() }
-            } message: { Text("Dodano \(savedCount ?? 0) tekstów.") }
+            } message: { Text("Utworzono jeden dokument zawierający \(savedCount ?? 0) stron.") }
         }
     }
 }
