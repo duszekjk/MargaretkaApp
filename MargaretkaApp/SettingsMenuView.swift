@@ -69,7 +69,7 @@ struct SettingsMenuView: View {
                         title: AppVariant.isVerseFlow ? "Teksty złożone" : "Modlitwy złożone"
                     )
                 ) {
-                    Text(AppVariant.isVerseFlow ? "Teksty złożone" : "Modlitwy złożone"
+                    Text(AppVariant.isVerseFlow ? "Teksty złożone" : "Modlitwy złożone")
                 }
                 
                 if !AppVariant.isVerseFlow {
