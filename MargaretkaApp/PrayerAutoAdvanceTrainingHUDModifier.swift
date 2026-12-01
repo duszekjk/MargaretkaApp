@@ -377,18 +377,32 @@ struct PrayerAutoAdvanceTrainingHUDModifier: ViewModifier {
     }
 
     private func qualifiesForAutomaticMode(_ metric: PrayerAutoAdvanceTrainingQualityMetric) -> Bool {
-        guard metric.sampleCount >= 100,
-              metric.accuracy >= 0.95,
-              metric.balancedAccuracy >= 0.95,
-              metric.f1 >= 0.95 else {
+        guard metric.sampleCount >= 500,
+              metric.accuracy >= 0.98,
+              metric.balancedAccuracy >= 0.98,
+              metric.precision >= 0.98,
+              metric.recall >= 0.98,
+              metric.specificity >= 0.98,
+              metric.f1 >= 0.98,
+              metric.brierScore <= 0.03,
+              metric.logLoss <= 0.12,
+              metric.timingPageCount >= 100,
+              (metric.timingHitHalfSecond ?? 0) >= 0.95,
+              (metric.timingHitOneSecond ?? 0) >= 0.98,
+              (metric.timingMAE ?? .infinity) <= 0.25 else {
             return false
         }
 
-        // Timing remains part of the real product behavior, but a 95% threshold
-        // tolerates a few mislabeled/manual transitions while still requiring
-        // consistently good automatic switching once enough timing observations exist.
-        if metric.timingPageCount >= 50 {
-            return (metric.timingHitOneSecond ?? 0) >= 0.95
+        // Independent holdout evidence is mandatory, not optional.
+        let validation = state.validationStore
+        guard validation.records.count >= 50,
+              validation.sampleCount >= 500,
+              Set(validation.records.map(\.pageID)).count >= 20,
+              let loss = diagnostics.currentValidationLoss,
+              let margin = diagnostics.currentValidationMargin,
+              loss.isFinite, margin.isFinite,
+              loss <= 0.12, margin >= 0.8 else {
+            return false
         }
         return true
     }
@@ -412,7 +426,7 @@ struct PrayerAutoAdvanceTrainingHUDModifier: ViewModifier {
             parts.append(String(format: "timing ±1 s %.1f%%", hit * 100))
         }
         return parts.joined(separator: " • ")
-            + ". Wyniki spełniają próg 95%. Czy wyłączyć dalsze uczenie i przełączyć aplikację na automatyczne przełączanie stron?"
+            + ". Trening i niezależna walidacja spełniają podwyższone wymagania. Czy wyłączyć dalsze uczenie i przełączyć aplikację na automatyczne przełączanie stron?"
     }
 
     private func activateAutomaticMode() {
