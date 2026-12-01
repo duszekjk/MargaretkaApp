@@ -300,10 +300,8 @@ extension PrayerAutoAdvanceCoreMLState {
                 return
             }
 
-            let replayPages = Array(
-                replaySnapshot.pages
-                    .shuffled()
-                    .prefix(PrayerAutoAdvancePendingTrainingStore.maximumReplayPageCount)
+            let replayPages = PrayerAutoAdvancePendingTrainingStore.selectReplayPages(
+                from: replaySnapshot.pages
             )
             let trainingPages = freshSnapshot.pages + replayPages
             let samples = trainingPages.flatMap(\.samples)
@@ -327,10 +325,8 @@ extension PrayerAutoAdvanceCoreMLState {
             )
 
             do {
-                let replayPool = Array(
-                    trainingPages
-                        .shuffled()
-                        .prefix(PrayerAutoAdvancePendingTrainingStore.maximumReplayPageCount)
+                let replayPool = PrayerAutoAdvancePendingTrainingStore.selectReplayPages(
+                    from: trainingPages
                 )
                 let freshPageIDs = freshSnapshot.pageIDs
                 try await Task.detached(priority: .background) {

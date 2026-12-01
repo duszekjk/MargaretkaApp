@@ -21,6 +21,22 @@ struct PrayerAutoAdvancePendingTrainingSnapshot: Sendable {
 enum PrayerAutoAdvancePendingTrainingStore {
     static let minimumPageCountForUpdate = 200
     static let maximumReplayPageCount = 300
+    static let maximumReplayRecordsPerPageID = 75
+
+    static func selectReplayPages(
+        from pages: [PrayerAutoAdvancePendingTrainingPage]
+    ) -> [PrayerAutoAdvancePendingTrainingPage] {
+        var counts: [String: Int] = [:]
+        var selected: [PrayerAutoAdvancePendingTrainingPage] = []
+        for page in pages.shuffled() {
+            guard selected.count < maximumReplayPageCount else { break }
+            let count = counts[page.pageID, default: 0]
+            guard count < maximumReplayRecordsPerPageID else { continue }
+            counts[page.pageID] = count + 1
+            selected.append(page)
+        }
+        return selected
+    }
 
     private static let fileExtension = "trainingpage"
 
