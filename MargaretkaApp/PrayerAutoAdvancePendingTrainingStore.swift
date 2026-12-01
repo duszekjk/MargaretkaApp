@@ -26,14 +26,27 @@ enum PrayerAutoAdvancePendingTrainingStore {
     static func selectReplayPages(
         from pages: [PrayerAutoAdvancePendingTrainingPage]
     ) -> [PrayerAutoAdvancePendingTrainingPage] {
-        var counts: [String: Int] = [:]
+        // Shuffle within each prayer, then distribute replay slots fairly across
+        // distinct page IDs. A frequently repeated prayer cannot crowd out a
+        // less frequently observed one.
+        let grouped = Dictionary(grouping: pages, by: \.pageID)
+        let pageIDs = grouped.keys.shuffled()
+        let queues = grouped.mapValues { $0.shuffled() }
+        var offsets: [String: Int] = [:]
         var selected: [PrayerAutoAdvancePendingTrainingPage] = []
-        for page in pages.shuffled() {
-            guard selected.count < maximumReplayPageCount else { break }
-            let count = counts[page.pageID, default: 0]
-            guard count < maximumReplayRecordsPerPageID else { continue }
-            counts[page.pageID] = count + 1
-            selected.append(page)
+        selected.reserveCapacity(min(pages.count, maximumReplayPageCount))
+
+        for _ in 0..<maximumReplayRecordsPerPageID {
+            var addedThisRound = false
+            for pageID in pageIDs {
+                guard selected.count < maximumReplayPageCount else { return selected }
+                let index = offsets[pageID, default: 0]
+                guard let candidates = queues[pageID], index < candidates.count else { continue }
+                selected.append(candidates[index])
+                offsets[pageID] = index + 1
+                addedThisRound = true
+            }
+            if !addedThisRound { break }
         }
         return selected
     }
