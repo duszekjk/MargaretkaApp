@@ -26,7 +26,7 @@ struct PrayerAutoAdvanceValidationMetrics: Sendable {
 
 struct PrayerAutoAdvanceValidationStore: Codable, Sendable {
     static let selectionInterval = 4
-    static let maximumRecordsPerPrayer = 100
+    static let maximumRecordsPerPrayer = 50
 
     var qualifyingEventCount = 0
     var records: [PrayerAutoAdvanceValidationRecord] = []
@@ -52,7 +52,8 @@ struct PrayerAutoAdvanceValidationStore: Codable, Sendable {
     }
 
     mutating func append(pageID: String, batch: PrayerAutoAdvanceLabeledBatch, at date: Date) {
-        // Do not silently stop collecting evidence for frequently visited pages.
+        // A capped validation page stays held out; never route it into training.
+        guard recordCount(for: pageID) < Self.maximumRecordsPerPrayer else { return }
         records.append(
             PrayerAutoAdvanceValidationRecord(
                 id: UUID(),
